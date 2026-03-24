@@ -35,6 +35,14 @@ const SHIP_DEFS: { name: string; size: number }[] = [
   { name: 'Destroyer', size: 2 },
 ]
 
+const SHIP_COLORS: Record<string, { bg: string; border: string; block: string }> = {
+  Carrier:    { bg: 'bg-slate-400',   border: 'border-slate-300',   block: 'bg-slate-400' },
+  Battleship: { bg: 'bg-indigo-500',  border: 'border-indigo-400',  block: 'bg-indigo-500' },
+  Cruiser:    { bg: 'bg-teal-500',    border: 'border-teal-400',    block: 'bg-teal-500' },
+  Submarine:  { bg: 'bg-amber-500',   border: 'border-amber-400',   block: 'bg-amber-500' },
+  Destroyer:  { bg: 'bg-pink-500',    border: 'border-pink-400',    block: 'bg-pink-500' },
+}
+
 // --- Helpers ---
 function createEmptyBoard(): CellState[][] {
   return Array.from({ length: BOARD_SIZE }, () =>
@@ -194,6 +202,7 @@ function CellDisplay({
   isPlayerBoard,
   isHover,
   isInvalid,
+  shipName,
   onClick,
   onMouseEnter,
 }: {
@@ -201,6 +210,7 @@ function CellDisplay({
   isPlayerBoard: boolean
   isHover?: boolean
   isInvalid?: boolean
+  shipName?: string
   onClick?: () => void
   onMouseEnter?: () => void
 }) {
@@ -209,8 +219,9 @@ function CellDisplay({
   let borderClass = 'border-blue-700/40'
 
   if (state === 'ship' && isPlayerBoard) {
-    bgClass = 'bg-gray-500'
-    borderClass = 'border-gray-400'
+    const colors = shipName ? SHIP_COLORS[shipName] : undefined
+    bgClass = colors?.bg ?? 'bg-gray-500'
+    borderClass = colors?.border ?? 'border-gray-400'
   } else if (state === 'hit') {
     bgClass = 'bg-red-600'
     content = '\u{1F4A5}'
@@ -255,6 +266,7 @@ function Board({
   onMouseLeave,
   label,
   disabled,
+  shipMap,
 }: {
   board: CellState[][]
   isPlayerBoard: boolean
@@ -265,6 +277,7 @@ function Board({
   onMouseLeave?: () => void
   label: string
   disabled?: boolean
+  shipMap?: Map<string, string>
 }) {
   return (
     <div className="flex flex-col items-center">
@@ -297,6 +310,7 @@ function Board({
                 isPlayerBoard={isPlayerBoard}
                 isHover={hoverCells?.has(coordKey(r, c))}
                 isInvalid={invalidHover}
+                shipName={shipMap?.get(coordKey(r, c))}
                 onClick={() => !disabled && onCellClick?.(r, c)}
                 onMouseEnter={() => onCellHover?.(r, c)}
               />
@@ -335,18 +349,20 @@ function ShipList({
           >
             <span className="font-medium text-blue-100 w-24">{ship.name}</span>
             <div className="flex gap-0.5">
-              {Array.from({ length: ship.size }).map((_, j) => (
-                <div
-                  key={j}
-                  className={`w-4 h-4 rounded-sm ${
-                    isSunk
-                      ? 'bg-red-700'
-                      : isPlaced || isCurrent
-                      ? 'bg-gray-400'
-                      : 'bg-gray-700'
-                  }`}
-                />
-              ))}
+              {Array.from({ length: ship.size }).map((_, j) => {
+                const shipColors = SHIP_COLORS[ship.name]
+                const blockColor = isSunk
+                  ? 'bg-red-700'
+                  : isPlaced || isCurrent
+                  ? (shipColors?.block ?? 'bg-gray-400')
+                  : 'bg-gray-700'
+                return (
+                  <div
+                    key={j}
+                    className={`w-4 h-4 rounded-sm ${blockColor}`}
+                  />
+                )
+              })}
             </div>
           </div>
         )
@@ -663,6 +679,14 @@ function App() {
   const playerSunkCount = playerShips.filter((s) => s.sunk).length
   const aiSunkCount = aiShips.filter((s) => s.sunk).length
 
+  // Build a map of coord -> ship name for coloring cells on the player board
+  const playerShipMap = new Map<string, string>()
+  for (const ship of playerShips) {
+    for (const [r, c] of ship.cells) {
+      playerShipMap.set(coordKey(r, c), ship.name)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-gray-950 via-blue-950 to-gray-950 text-white">
       {/* Header */}
@@ -726,6 +750,7 @@ function App() {
               onMouseLeave={() => setHoverCells(new Set())}
               label="Your Fleet"
               disabled={phase === 'playing'}
+              shipMap={playerShipMap}
             />
             <div className="bg-gray-900/60 rounded-lg p-3 border border-blue-800/30 w-full">
               <h3 className="text-sm font-semibold text-blue-300 mb-2">Your Ships</h3>
