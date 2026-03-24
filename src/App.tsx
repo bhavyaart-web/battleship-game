@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import './App.css'
 
 // --- Types ---
@@ -408,6 +408,12 @@ function App() {
   // Turn lock to prevent clicking during AI turn
   const [isPlayerTurn, setIsPlayerTurn] = useState(true)
 
+  // Ref guard to prevent double-click race condition
+  const processingShot = useRef(false)
+
+  // Track last hovered cell for orientation change recalculation
+  const lastHoveredCell = useRef<{ r: number; c: number } | null>(null)
+
   // Keyboard handler for rotation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -482,6 +488,7 @@ function App() {
       const ship = placementShips[currentShipIndex]
       if (ship.placed) return
 
+      lastHoveredCell.current = { r, c }
       const cells = getShipCells(r, c, ship.size, orientation)
       const valid = canPlaceShip(playerBoard, r, c, ship.size, orientation)
       setHoverCells(new Set(cells.map(([cr, cc]) => coordKey(cr, cc))))
@@ -490,14 +497,31 @@ function App() {
     [phase, currentShipIndex, placementShips, playerBoard, orientation]
   )
 
+  // Recalculate hover preview when orientation changes
+  useEffect(() => {
+    if (phase !== 'placement' || !lastHoveredCell.current) return
+    if (currentShipIndex >= SHIP_DEFS.length) return
+    const ship = placementShips[currentShipIndex]
+    if (ship.placed) return
+
+    const { r, c } = lastHoveredCell.current
+    const cells = getShipCells(r, c, ship.size, orientation)
+    const valid = canPlaceShip(playerBoard, r, c, ship.size, orientation)
+    setHoverCells(new Set(cells.map(([cr, cc]) => coordKey(cr, cc))))
+    setInvalidHover(!valid)
+  }, [orientation, phase, currentShipIndex, placementShips, playerBoard])
+
   // Player fires at AI board
   const handlePlayerShot = useCallback(
     (r: number, c: number) => {
-      if (phase !== 'playing' || !isPlayerTurn) return
+      if (phase !== 'playing' || !isPlayerTurn || processingShot.current) return
+      processingShot.current = true
 
       const displayState = aiDisplayBoard[r][c]
-      if (displayState === 'hit' || displayState === 'miss' || displayState === 'sunk')
+      if (displayState === 'hit' || displayState === 'miss' || displayState === 'sunk') {
+        processingShot.current = false
         return
+      }
 
       setPlayerShots((prev) => prev + 1)
 
@@ -563,7 +587,11 @@ function App() {
     const timeout = setTimeout(() => {
       const newAi = { ...aiState, targets: [...aiState.targets], hitStack: [...aiState.hitStack], tried: new Set(aiState.tried) }
       const target = aiChooseTarget(newAi)
-      if (!target) return
+      if (!target) {
+        setIsPlayerTurn(true)
+        processingShot.current = false
+        return
+      }
 
       newAi.tried.add(coordKey(target.row, target.col))
       setAiShots((prev) => prev + 1)
@@ -634,6 +662,7 @@ function App() {
 
       setAiState(newAi)
       setIsPlayerTurn(true)
+      processingShot.current = false
     }, 800)
 
     return () => clearTimeout(timeout)
@@ -826,10 +855,15 @@ function App() {
                     <div className="w-4 h-4 bg-blue-900/60 border border-blue-700/40 rounded-sm" />
                     <span className="text-blue-300">Unknown</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-4 h-4 bg-gray-500 border border-gray-400 rounded-sm" />
-                    <span className="text-blue-300">Your Ship</span>
-                  </div>
+                  {SHIP_DEFS.map((def) => {
+                    const colors = SHIP_COLORS[def.name]
+                    return (
+                      <div key={def.name} className="flex items-center gap-2">
+                        <div className={`w-4 h-4 ${colors.bg} ${colors.border} border rounded-sm`} />
+                        <span className="text-blue-300">{def.name} ({def.size})</span>
+                      </div>
+                    )
+                  })}
                   <div className="flex items-center gap-2">
                     <div className="w-4 h-4 bg-red-600 border border-red-500 rounded-sm flex items-center justify-center text-xs">
                       {'\u{1F4A5}'}
